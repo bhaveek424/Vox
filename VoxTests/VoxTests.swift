@@ -1,17 +1,13 @@
-//
-//  VoxTests.swift
-//  VoxTests
-//
-//  Created by Bhaveek Jain on 04/03/26.
-//
-
+import Foundation
 import Testing
 @testable import Vox
 
 struct VoxTests {
+    @Test
+    func textProcessorAppliesDeterministicCleanup() {
+        let processor = RuleBasedTextProcessor()
+        let output = processor.process(raw: " um   um  hello ,world!! this is    a test ")
 
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
+        #expect(output == "Um hello, world! This is a test")
     }
-
 }

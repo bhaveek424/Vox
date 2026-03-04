@@ -1,32 +1,22 @@
-//
-//  VoxApp.swift
-//  Vox
-//
-//  Created by Bhaveek Jain on 04/03/26.
-//
-
 import SwiftUI
-import SwiftData
 
 @main
 struct VoxApp: App {
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Item.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var appModel = VoxAppModel()
 
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
+    init() {}
 
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        MenuBarExtra("Vox", systemImage: appModel.coordinator.state.systemImage) {
+            MenuBarRootView(appModel: appModel)
         }
-        .modelContainer(sharedModelContainer)
+        .menuBarExtraStyle(.window)
+
+        Settings {
+            Text("Vox runs from the menu bar.")
+                .padding()
+                .frame(width: 280)
+        }
     }
 }
