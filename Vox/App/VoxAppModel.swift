@@ -6,6 +6,7 @@ final class VoxAppModel: ObservableObject {
     let permissionGate: PermissionGate
     let coordinator: DictationCoordinator
     let modelManager: AsrModelManager
+    let postProcessingSettings: PostProcessingSettingsStore
 
     private let asrEngine: ParakeetAsrEngine
     private var subscriptions = Set<AnyCancellable>()
@@ -13,12 +14,14 @@ final class VoxAppModel: ObservableObject {
     init(
         permissionGate: PermissionGate? = nil,
         coordinator: DictationCoordinator? = nil,
-        modelManager: AsrModelManager? = nil
+        modelManager: AsrModelManager? = nil,
+        postProcessingSettings: PostProcessingSettingsStore? = nil
     ) {
         self.permissionGate = permissionGate ?? PermissionGate()
 
         let manager = modelManager ?? AsrModelManager()
         self.modelManager = manager
+        self.postProcessingSettings = postProcessingSettings ?? PostProcessingSettingsStore()
 
         if let coordinator {
             self.coordinator = coordinator
@@ -27,7 +30,7 @@ final class VoxAppModel: ObservableObject {
             let hotkeyMonitor = AccessibilityHotkeyMonitor()
             let recorder = AudioRecorderService()
             let engine = ParakeetAsrEngine(runtime: manager.runtime)
-            let textProcessor = RuleBasedTextProcessor()
+            let postProcessor = CompositePostProcessor()
             let textInjector = PasteboardTextInjector()
             let soundEffectsPlayer = SoundEffectsPlayer()
 
@@ -36,11 +39,14 @@ final class VoxAppModel: ObservableObject {
                 hotkeyMonitor: hotkeyMonitor,
                 recorder: recorder,
                 asrEngine: engine,
-                textProcessor: textProcessor,
+                postProcessor: postProcessor,
                 textInjector: textInjector,
                 soundEffectsPlayer: soundEffectsPlayer
             )
         }
+
+        self.coordinator.selectedBackend = self.postProcessingSettings.selectedBackend
+        self.coordinator.prepareSelectedPostProcessingBackend()
 
         // Forward objectWillChange from nested ObservableObjects so the
         // view re-renders when permissions, coordinator state, or model
@@ -53,6 +59,19 @@ final class VoxAppModel: ObservableObject {
         self.coordinator.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
+
+        self.postProcessingSettings.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
+
+        self.postProcessingSettings.$selectedBackend
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] backend in
+                self?.coordinator.selectedBackend = backend
+                self?.coordinator.prepareSelectedPostProcessingBackend()
+            }
             .store(in: &subscriptions)
 
         manager.$state

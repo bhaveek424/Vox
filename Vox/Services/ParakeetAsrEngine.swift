@@ -110,3 +110,5 @@ enum AsrError: Error {
     case recognizerUnavailable
     case onDeviceRecognitionUnsupported
 }
+
+

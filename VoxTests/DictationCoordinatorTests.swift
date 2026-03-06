@@ -9,7 +9,7 @@ struct DictationCoordinatorTests {
         let hotkey = MockHotkeyMonitor()
         let recorder = MockRecorder()
         let asr = MockAsrEngine(result: "hello world")
-        let processor = MockTextProcessor(result: "Hello world")
+        let processor = MockPostProcessor(result: "Hello world")
         let injector = MockTextInjector()
         let sounds = MockSoundPlayer()
 
@@ -17,7 +17,7 @@ struct DictationCoordinatorTests {
             hotkeyMonitor: hotkey,
             recorder: recorder,
             asrEngine: asr,
-            textProcessor: processor,
+            postProcessor: processor,
             textInjector: injector,
             soundEffectsPlayer: sounds,
             minimumHoldDurationForProcessing: 1.0
@@ -38,7 +38,7 @@ struct DictationCoordinatorTests {
         let hotkey = MockHotkeyMonitor()
         let recorder = MockRecorder()
         let asr = MockAsrEngine(result: "raw transcript")
-        let processor = MockTextProcessor(result: "Processed transcript")
+        let processor = MockPostProcessor(result: "Processed transcript")
         let injector = MockTextInjector()
         let sounds = MockSoundPlayer()
 
@@ -46,7 +46,7 @@ struct DictationCoordinatorTests {
             hotkeyMonitor: hotkey,
             recorder: recorder,
             asrEngine: asr,
-            textProcessor: processor,
+            postProcessor: processor,
             textInjector: injector,
             soundEffectsPlayer: sounds,
             minimumHoldDurationForProcessing: 0
@@ -62,6 +62,41 @@ struct DictationCoordinatorTests {
         #expect(coordinator.state == .idle)
         #expect(injector.pastedTexts == ["Processed transcript"])
         #expect(coordinator.lastProcessedText == "Processed transcript")
+    }
+
+    @Test
+    func selectedBackendIsPassedThroughAndLastResultIsStored() async throws {
+        let hotkey = MockHotkeyMonitor()
+        let recorder = MockRecorder()
+        let asr = MockAsrEngine(result: "raw transcript")
+        let processor = MockPostProcessor(
+            result: "Processed transcript",
+            effectiveBackend: .apple
+        )
+        let injector = MockTextInjector()
+        let sounds = MockSoundPlayer()
+
+        let coordinator = DictationCoordinator(
+            hotkeyMonitor: hotkey,
+            recorder: recorder,
+            asrEngine: asr,
+            postProcessor: processor,
+            textInjector: injector,
+            soundEffectsPlayer: sounds,
+            minimumHoldDurationForProcessing: 0
+        )
+        coordinator.selectedBackend = .apple
+
+        coordinator.start()
+        hotkey.simulateDown()
+        try await Task.sleep(for: .milliseconds(20))
+        hotkey.simulateUp()
+
+        try await Task.sleep(for: .milliseconds(220))
+
+        #expect(processor.lastBackend == .apple)
+        #expect(coordinator.lastPostProcessingResult?.selectedBackend == .apple)
+        #expect(coordinator.lastPostProcessingResult?.effectiveBackend == .apple)
     }
 }
 
@@ -122,16 +157,30 @@ final class MockAsrEngine: AsrEngine {
     }
 }
 
-final class MockTextProcessor: TextProcessor {
+/// Mock post-processor that returns a fixed result with deterministic backend.
+final class MockPostProcessor: PostProcessor {
     private let result: String
+    private let effectiveBackend: PostProcessingBackend
+    private(set) var lastBackend: PostProcessingBackend?
 
-    init(result: String) {
+    init(result: String, effectiveBackend: PostProcessingBackend = .deterministic) {
         self.result = result
+        self.effectiveBackend = effectiveBackend
     }
 
-    func process(raw: String) -> String {
+    func process(
+        raw: String,
+        backend: PostProcessingBackend,
+        context: PostProcessingContext
+    ) async -> PostProcessingResult {
         _ = raw
-        return result
+        lastBackend = backend
+        return PostProcessingResult(
+            text: result,
+            selectedBackend: backend,
+            effectiveBackend: effectiveBackend,
+            warning: nil
+        )
     }
 }
 

@@ -4,6 +4,13 @@ import SwiftUI
 struct MenuBarRootView: View {
     @ObservedObject var appModel: VoxAppModel
 
+    private var selectedBackendBinding: Binding<PostProcessingBackend> {
+        Binding(
+            get: { appModel.postProcessingSettings.selectedBackend },
+            set: { appModel.postProcessingSettings.selectedBackend = $0 }
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -45,6 +52,10 @@ struct MenuBarRootView: View {
             Divider()
 
             modelStatusView
+
+            Divider()
+
+            postProcessingView
 
             Divider()
 
@@ -98,6 +109,56 @@ struct MenuBarRootView: View {
         }
         .padding(14)
         .frame(width: 340)
+    }
+
+    @ViewBuilder
+    private var postProcessingView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Post-processing")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Picker("Backend", selection: selectedBackendBinding) {
+                Text(PostProcessingBackend.deterministic.title)
+                    .tag(PostProcessingBackend.deterministic)
+                Text(PostProcessingBackend.apple.title)
+                    .tag(PostProcessingBackend.apple)
+            }
+            .pickerStyle(.menu)
+
+            HStack {
+                Text("Selected")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(appModel.postProcessingSettings.selectedBackend.shortTitle)
+                    .font(.caption2.weight(.semibold))
+            }
+
+            if let result = appModel.coordinator.lastPostProcessingResult {
+                HStack {
+                    Text("Effective")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(result.effectiveBackend.shortTitle)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(result.effectiveBackend == result.selectedBackend ? .green : .orange)
+                }
+
+                if let warning = result.warning {
+                    Text(warning)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text("Qwen Local arrives in the next phase. This build supports deterministic and Apple selection.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder

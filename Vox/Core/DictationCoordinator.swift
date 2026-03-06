@@ -9,17 +9,21 @@ final class DictationCoordinator: ObservableObject {
     @Published private(set) var lastProcessedText: String = ""
     @Published private(set) var lastError: String?
     @Published private(set) var lastTimings: DictationStageTimings?
+    @Published private(set) var lastPostProcessingResult: PostProcessingResult?
 
     private let logger = Logger(subsystem: "Vox", category: "Coordinator")
 
     private let hotkeyMonitor: HotkeyMonitor
     private let recorder: Recorder
     private let asrEngine: AsrEngine
-    private let textProcessor: TextProcessor
+    private let postProcessor: PostProcessor
     private let textInjector: TextInjector
     private let soundEffectsPlayer: SoundPlaying
 
     private let minimumHoldDurationForProcessing: TimeInterval
+
+    /// The backend to use for the next dictation request.
+    var selectedBackend: PostProcessingBackend = .deterministic
 
     private var pipelineTask: Task<Void, Never>?
     private var recordingStartedAt: Date?
@@ -29,7 +33,7 @@ final class DictationCoordinator: ObservableObject {
         hotkeyMonitor: HotkeyMonitor,
         recorder: Recorder,
         asrEngine: AsrEngine,
-        textProcessor: TextProcessor,
+        postProcessor: PostProcessor,
         textInjector: TextInjector,
         soundEffectsPlayer: SoundPlaying,
         minimumHoldDurationForProcessing: TimeInterval = 0.4
@@ -37,7 +41,7 @@ final class DictationCoordinator: ObservableObject {
         self.hotkeyMonitor = hotkeyMonitor
         self.recorder = recorder
         self.asrEngine = asrEngine
-        self.textProcessor = textProcessor
+        self.postProcessor = postProcessor
         self.textInjector = textInjector
         self.soundEffectsPlayer = soundEffectsPlayer
         self.minimumHoldDurationForProcessing = minimumHoldDurationForProcessing
@@ -79,12 +83,27 @@ final class DictationCoordinator: ObservableObject {
         transition(to: .idle)
     }
 
+    func prepareSelectedPostProcessingBackend() {
+        let context = PostProcessingContext(
+            locale: Locale.current,
+            conservativeMode: true
+        )
+
+        Task {
+            await postProcessor.prepare(
+                backend: selectedBackend,
+                context: context
+            )
+        }
+    }
+
     private func handleHotkeyDown() {
         guard state == .idle else { return }
 
         sessionStartedAt = Date()
         recordingStartedAt = Date()
         lastError = nil
+        lastPostProcessingResult = nil
 
         transition(to: .recording)
         soundEffectsPlayer.play(.start)
@@ -134,8 +153,19 @@ final class DictationCoordinator: ObservableObject {
 
             let processingStartedAt = Date()
             transition(to: .processing)
-            let processed = textProcessor.process(raw: cleanedRaw)
-            let cleanedProcessed = processed.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let context = PostProcessingContext(
+                locale: Locale.current,
+                conservativeMode: true
+            )
+            let result = await postProcessor.process(
+                raw: cleanedRaw,
+                backend: selectedBackend,
+                context: context
+            )
+            lastPostProcessingResult = result
+
+            let cleanedProcessed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleanedProcessed.isEmpty else {
                 transition(to: .idle)
                 return
@@ -159,8 +189,12 @@ final class DictationCoordinator: ObservableObject {
             lastTimings = timings
 
             logger.info(
-                "Dictation timings (s) record=\(timings.recordingSeconds, privacy: .public), transcribe=\(timings.transcriptionSeconds, privacy: .public), process=\(timings.processingSeconds, privacy: .public), paste=\(timings.pasteSeconds, privacy: .public), total=\(timings.totalSeconds, privacy: .public)"
+                "Dictation timings (s) record=\(timings.recordingSeconds, privacy: .public), transcribe=\(timings.transcriptionSeconds, privacy: .public), process=\(timings.processingSeconds, privacy: .public), paste=\(timings.pasteSeconds, privacy: .public), total=\(timings.totalSeconds, privacy: .public), selected=\(result.selectedBackend.rawValue, privacy: .public), effective=\(result.effectiveBackend.rawValue, privacy: .public)"
             )
+
+            if let warning = result.warning {
+                logger.warning("Post-processing warning: \(warning, privacy: .public)")
+            }
 
             transition(to: .idle)
         } catch {

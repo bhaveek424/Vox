@@ -64,3 +64,55 @@ protocol TextProcessor: AnyObject {
 protocol TextInjector: AnyObject {
     func paste(text: String) async throws
 }
+
+// MARK: - Post-Processing Backend Abstraction
+
+enum PostProcessingBackend: String, CaseIterable {
+    case deterministic, apple, qwen
+
+    var title: String {
+        switch self {
+        case .deterministic:
+            return "Deterministic"
+        case .apple:
+            return "Apple Intelligence"
+        case .qwen:
+            return "Qwen Local"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .deterministic:
+            return "Deterministic"
+        case .apple:
+            return "Apple"
+        case .qwen:
+            return "Qwen"
+        }
+    }
+}
+
+struct PostProcessingContext {
+    let locale: Locale
+    let conservativeMode: Bool
+}
+
+struct PostProcessingResult {
+    let text: String
+    let selectedBackend: PostProcessingBackend
+    let effectiveBackend: PostProcessingBackend
+    let warning: String?
+}
+
+protocol PostProcessor: AnyObject {
+    func process(raw: String, backend: PostProcessingBackend, context: PostProcessingContext) async -> PostProcessingResult
+    func prepare(backend: PostProcessingBackend, context: PostProcessingContext) async
+}
+
+extension PostProcessor {
+    func prepare(backend: PostProcessingBackend, context: PostProcessingContext) async {
+        _ = backend
+        _ = context
+    }
+}
