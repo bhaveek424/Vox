@@ -7,6 +7,7 @@ final class VoxAppModel: ObservableObject {
     let coordinator: DictationCoordinator
     let modelManager: AsrModelManager
     let postProcessingSettings: PostProcessingSettingsStore
+    let transcriptionHistoryStore: TranscriptionHistoryStore
 
     private let asrEngine: ParakeetAsrEngine
     private var subscriptions = Set<AnyCancellable>()
@@ -15,13 +16,15 @@ final class VoxAppModel: ObservableObject {
         permissionGate: PermissionGate? = nil,
         coordinator: DictationCoordinator? = nil,
         modelManager: AsrModelManager? = nil,
-        postProcessingSettings: PostProcessingSettingsStore? = nil
+        postProcessingSettings: PostProcessingSettingsStore? = nil,
+        transcriptionHistoryStore: TranscriptionHistoryStore? = nil
     ) {
         self.permissionGate = permissionGate ?? PermissionGate()
 
         let manager = modelManager ?? AsrModelManager()
         self.modelManager = manager
         self.postProcessingSettings = postProcessingSettings ?? PostProcessingSettingsStore()
+        self.transcriptionHistoryStore = transcriptionHistoryStore ?? TranscriptionHistoryStore()
 
         if let coordinator {
             self.coordinator = coordinator
@@ -61,6 +64,11 @@ final class VoxAppModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
 
+        self.transcriptionHistoryStore.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
+
         self.postProcessingSettings.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -71,6 +79,14 @@ final class VoxAppModel: ObservableObject {
             .sink { [weak self] backend in
                 self?.coordinator.selectedBackend = backend
                 self?.coordinator.prepareSelectedPostProcessingBackend()
+            }
+            .store(in: &subscriptions)
+
+        self.coordinator.$lastCompletedSession
+            .compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] outcome in
+                self?.transcriptionHistoryStore.append(TranscriptionRecord(outcome: outcome))
             }
             .store(in: &subscriptions)
 
@@ -121,5 +137,9 @@ final class VoxAppModel: ObservableObject {
     func requestAccessibilityAccess() {
         permissionGate.requestAccessibilityPrompt()
         refreshPermissionsAndCoordinator()
+    }
+
+    var transcriptionMetrics: TranscriptionMetrics {
+        transcriptionHistoryStore.metrics
     }
 }

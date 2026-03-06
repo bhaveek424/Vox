@@ -62,6 +62,8 @@ struct DictationCoordinatorTests {
         #expect(coordinator.state == .idle)
         #expect(injector.pastedTexts == ["Processed transcript"])
         #expect(coordinator.lastProcessedText == "Processed transcript")
+        #expect(coordinator.lastCompletedSession?.status == .success)
+        #expect(coordinator.lastCompletedSession?.processedText == "Processed transcript")
     }
 
     @Test
@@ -97,6 +99,68 @@ struct DictationCoordinatorTests {
         #expect(processor.lastBackend == .apple)
         #expect(coordinator.lastPostProcessingResult?.selectedBackend == .apple)
         #expect(coordinator.lastPostProcessingResult?.effectiveBackend == .apple)
+        #expect(coordinator.lastCompletedSession?.effectiveBackend == .apple)
+    }
+
+    @Test
+    func pipelineFailurePublishesFailedSession() async throws {
+        let hotkey = MockHotkeyMonitor()
+        let recorder = MockRecorder()
+        let asr = ThrowingMockAsrEngine()
+        let processor = MockPostProcessor(result: "Processed transcript")
+        let injector = MockTextInjector()
+        let sounds = MockSoundPlayer()
+
+        let coordinator = DictationCoordinator(
+            hotkeyMonitor: hotkey,
+            recorder: recorder,
+            asrEngine: asr,
+            postProcessor: processor,
+            textInjector: injector,
+            soundEffectsPlayer: sounds,
+            minimumHoldDurationForProcessing: 0
+        )
+
+        coordinator.start()
+        hotkey.simulateDown()
+        try await Task.sleep(for: .milliseconds(20))
+        hotkey.simulateUp()
+
+        try await Task.sleep(for: .milliseconds(220))
+
+        #expect(coordinator.lastCompletedSession?.status == .failed)
+        #expect(coordinator.lastCompletedSession?.error == "ASR failure")
+    }
+
+    @Test
+    func cancelPublishesCancelledSession() async throws {
+        let hotkey = MockHotkeyMonitor()
+        let recorder = MockRecorder()
+        let asr = SlowMockAsrEngine()
+        let processor = MockPostProcessor(result: "Processed transcript")
+        let injector = MockTextInjector()
+        let sounds = MockSoundPlayer()
+
+        let coordinator = DictationCoordinator(
+            hotkeyMonitor: hotkey,
+            recorder: recorder,
+            asrEngine: asr,
+            postProcessor: processor,
+            textInjector: injector,
+            soundEffectsPlayer: sounds,
+            minimumHoldDurationForProcessing: 0
+        )
+
+        coordinator.start()
+        hotkey.simulateDown()
+        try await Task.sleep(for: .milliseconds(20))
+        hotkey.simulateUp()
+        try await Task.sleep(for: .milliseconds(40))
+        hotkey.onCancel?()
+
+        try await Task.sleep(for: .milliseconds(220))
+
+        #expect(coordinator.lastCompletedSession?.status == .cancelled)
     }
 }
 
@@ -154,6 +218,23 @@ final class MockAsrEngine: AsrEngine {
     func transcribe(audioURL: URL) async throws -> String {
         _ = audioURL
         return result
+    }
+}
+
+final class ThrowingMockAsrEngine: AsrEngine {
+    func transcribe(audioURL: URL) async throws -> String {
+        _ = audioURL
+        throw NSError(domain: "DictationCoordinatorTests", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "ASR failure"
+        ])
+    }
+}
+
+final class SlowMockAsrEngine: AsrEngine {
+    func transcribe(audioURL: URL) async throws -> String {
+        _ = audioURL
+        try await Task.sleep(for: .milliseconds(500))
+        return "slow transcript"
     }
 }
 

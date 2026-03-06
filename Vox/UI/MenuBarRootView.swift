@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct MenuBarRootView: View {
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var appModel: VoxAppModel
 
     private var selectedBackendBinding: Binding<PostProcessingBackend> {
@@ -61,6 +62,10 @@ struct MenuBarRootView: View {
 
             Text("Hotkey: Hold Right Option to dictate")
                 .font(.caption)
+
+            Button("Open Dashboard") {
+                openWindow(id: DashboardRootView.windowID)
+            }
 
             if !appModel.coordinator.lastProcessedText.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {

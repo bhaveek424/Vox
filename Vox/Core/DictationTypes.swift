@@ -67,7 +67,7 @@ protocol TextInjector: AnyObject {
 
 // MARK: - Post-Processing Backend Abstraction
 
-enum PostProcessingBackend: String, CaseIterable {
+enum PostProcessingBackend: String, CaseIterable, Codable, Sendable {
     case deterministic, apple, qwen
 
     var title: String {

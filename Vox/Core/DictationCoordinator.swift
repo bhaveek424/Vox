@@ -10,6 +10,7 @@ final class DictationCoordinator: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var lastTimings: DictationStageTimings?
     @Published private(set) var lastPostProcessingResult: PostProcessingResult?
+    @Published private(set) var lastCompletedSession: DictationSessionOutcome?
 
     private let logger = Logger(subsystem: "Vox", category: "Coordinator")
 
@@ -28,6 +29,12 @@ final class DictationCoordinator: ObservableObject {
     private var pipelineTask: Task<Void, Never>?
     private var recordingStartedAt: Date?
     private var sessionStartedAt: Date?
+    private var transcriptionStartedAt: Date?
+    private var processingStartedAt: Date?
+    private var outputStartedAt: Date?
+    private var currentRawTranscript: String = ""
+    private var currentProcessedText: String = ""
+    private var currentPostProcessingResult: PostProcessingResult?
 
     init(
         hotkeyMonitor: HotkeyMonitor,
@@ -102,6 +109,12 @@ final class DictationCoordinator: ObservableObject {
 
         sessionStartedAt = Date()
         recordingStartedAt = Date()
+        transcriptionStartedAt = nil
+        processingStartedAt = nil
+        outputStartedAt = nil
+        currentRawTranscript = ""
+        currentProcessedText = ""
+        currentPostProcessingResult = nil
         lastError = nil
         lastPostProcessingResult = nil
 
@@ -123,16 +136,20 @@ final class DictationCoordinator: ObservableObject {
     }
 
     private func finishRecordingAndRunPipeline() async {
-        let transcriptionStartedAt = Date()
+        transcriptionStartedAt = Date()
         do {
             let audioURL = try await recorder.stop()
             soundEffectsPlayer.play(.stop)
 
-            let recordingDuration = Date().timeIntervalSince(recordingStartedAt ?? transcriptionStartedAt)
+            let recordingDuration = Date().timeIntervalSince(recordingStartedAt ?? self.transcriptionStartedAt ?? Date())
 
             if recordingDuration < minimumHoldDurationForProcessing {
                 try? FileManager.default.removeItem(at: audioURL)
                 logger.info("Recording dropped as too short: \(recordingDuration, privacy: .public)s")
+                publishCompletedSession(
+                    status: .dropped,
+                    warning: "Recording was too short to process."
+                )
                 transition(to: .idle)
                 return
             }
@@ -145,13 +162,19 @@ final class DictationCoordinator: ObservableObject {
 
             let cleanedRaw = rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleanedRaw.isEmpty else {
+                currentRawTranscript = ""
+                publishCompletedSession(
+                    status: .dropped,
+                    warning: "Speech recognition returned an empty transcript."
+                )
                 transition(to: .idle)
                 return
             }
 
+            currentRawTranscript = cleanedRaw
             lastRawTranscript = cleanedRaw
 
-            let processingStartedAt = Date()
+            processingStartedAt = Date()
             transition(to: .processing)
 
             let context = PostProcessingContext(
@@ -163,27 +186,33 @@ final class DictationCoordinator: ObservableObject {
                 backend: selectedBackend,
                 context: context
             )
+            currentPostProcessingResult = result
             lastPostProcessingResult = result
 
             let cleanedProcessed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleanedProcessed.isEmpty else {
+                publishCompletedSession(
+                    status: .dropped,
+                    warning: "Post-processing returned empty text."
+                )
                 transition(to: .idle)
                 return
             }
 
+            currentProcessedText = cleanedProcessed
             lastProcessedText = cleanedProcessed
 
-            let outputStartedAt = Date()
+            outputStartedAt = Date()
             transition(to: .outputting)
             try await textInjector.paste(text: cleanedProcessed)
             soundEffectsPlayer.play(.paste)
 
-            let total = Date().timeIntervalSince(sessionStartedAt ?? transcriptionStartedAt)
+            let total = Date().timeIntervalSince(sessionStartedAt ?? self.transcriptionStartedAt ?? Date())
             let timings = DictationStageTimings(
                 recordingSeconds: recordingDuration,
-                transcriptionSeconds: processingStartedAt.timeIntervalSince(transcriptionStartedAt),
-                processingSeconds: outputStartedAt.timeIntervalSince(processingStartedAt),
-                pasteSeconds: Date().timeIntervalSince(outputStartedAt),
+                transcriptionSeconds: (processingStartedAt ?? Date()).timeIntervalSince(self.transcriptionStartedAt ?? Date()),
+                processingSeconds: (outputStartedAt ?? Date()).timeIntervalSince(processingStartedAt ?? Date()),
+                pasteSeconds: Date().timeIntervalSince(outputStartedAt ?? Date()),
                 totalSeconds: total
             )
             lastTimings = timings
@@ -196,6 +225,7 @@ final class DictationCoordinator: ObservableObject {
                 logger.warning("Post-processing warning: \(warning, privacy: .public)")
             }
 
+            publishCompletedSession(status: .success)
             transition(to: .idle)
         } catch {
             fail(with: error.localizedDescription)
@@ -203,6 +233,8 @@ final class DictationCoordinator: ObservableObject {
     }
 
     private func handleCancel() async {
+        let shouldPublishCancellation = state != .idle
+
         if state == .recording {
             if let recordingURL = try? await recorder.stop() {
                 try? FileManager.default.removeItem(at: recordingURL)
@@ -211,17 +243,100 @@ final class DictationCoordinator: ObservableObject {
 
         pipelineTask?.cancel()
         pipelineTask = nil
+        if shouldPublishCancellation {
+            publishCompletedSession(status: .cancelled)
+        }
         transition(to: .idle)
     }
 
     private func fail(with message: String) {
         lastError = message
         soundEffectsPlayer.play(.error)
+        publishCompletedSession(status: .failed, error: message)
         transition(to: .failed)
         transition(to: .idle)
+    }
+
+    private func publishCompletedSession(
+        status: TranscriptionStatus,
+        warning explicitWarning: String? = nil,
+        error explicitError: String? = nil
+    ) {
+        let result = currentPostProcessingResult ?? lastPostProcessingResult
+        let timings = snapshotTimings()
+        let outcome = DictationSessionOutcome(
+            id: UUID(),
+            createdAt: sessionStartedAt ?? Date(),
+            rawTranscript: currentRawTranscript,
+            processedText: currentProcessedText,
+            selectedBackend: selectedBackend,
+            effectiveBackend: result?.effectiveBackend,
+            warning: explicitWarning ?? result?.warning,
+            error: explicitError,
+            recordingDuration: timings.recordingSeconds,
+            transcriptionDuration: timings.transcriptionSeconds,
+            processingDuration: timings.processingSeconds,
+            pasteDuration: timings.pasteSeconds,
+            totalDuration: timings.totalSeconds,
+            status: status
+        )
+        lastCompletedSession = outcome
+        resetCurrentSessionState()
+    }
+
+    private func snapshotTimings(now: Date = Date()) -> PartialDictationTimings {
+        let recordingDuration = recordingStartedAt.map { start in
+            let end = transcriptionStartedAt ?? now
+            return max(0, end.timeIntervalSince(start))
+        }
+
+        let transcriptionDuration = transcriptionStartedAt.map { start in
+            let end = processingStartedAt ?? outputStartedAt ?? now
+            return max(0, end.timeIntervalSince(start))
+        }
+
+        let processingDuration = processingStartedAt.map { start in
+            let end = outputStartedAt ?? now
+            return max(0, end.timeIntervalSince(start))
+        }
+
+        let pasteDuration = outputStartedAt.map { start in
+            max(0, now.timeIntervalSince(start))
+        }
+
+        let totalDuration = sessionStartedAt.map { start in
+            max(0, now.timeIntervalSince(start))
+        }
+
+        return PartialDictationTimings(
+            recordingSeconds: recordingDuration,
+            transcriptionSeconds: transcriptionDuration,
+            processingSeconds: processingDuration,
+            pasteSeconds: pasteDuration,
+            totalSeconds: totalDuration
+        )
+    }
+
+    private func resetCurrentSessionState() {
+        recordingStartedAt = nil
+        sessionStartedAt = nil
+        transcriptionStartedAt = nil
+        processingStartedAt = nil
+        outputStartedAt = nil
+        currentRawTranscript = ""
+        currentProcessedText = ""
+        currentPostProcessingResult = nil
     }
 
     private func transition(to newState: DictationState) {
         state = newState
     }
+}
+
+private struct PartialDictationTimings {
+    let recordingSeconds: TimeInterval?
+    let transcriptionSeconds: TimeInterval?
+    let processingSeconds: TimeInterval?
+    let pasteSeconds: TimeInterval?
+    let totalSeconds: TimeInterval?
 }
