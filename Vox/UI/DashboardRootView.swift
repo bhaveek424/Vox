@@ -59,8 +59,6 @@ struct DashboardRootView: View {
 
             Spacer(minLength: 20)
 
-            remainingWordsCard
-
             Divider()
                 .overlay(DashboardPalette.panelBorder)
 
@@ -89,7 +87,7 @@ struct DashboardRootView: View {
                     .font(.system(size: 18, weight: .semibold, design: .rounded))
                 Spacer()
             }
-            .foregroundStyle(selectedTab == tab ? Color.white : DashboardPalette.textPrimary)
+            .foregroundStyle(selectedTab == tab ? Color.black.opacity(0.82) : DashboardPalette.textPrimary)
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
             .background(
@@ -98,36 +96,6 @@ struct DashboardRootView: View {
             )
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 12)
-    }
-
-    private var remainingWordsCard: some View {
-        let usedWords = DashboardStatsSummary(records: recentMonthlyRecords).totalWords
-        let monthlyBudget = 1_000
-        let remaining = max(0, monthlyBudget - usedWords)
-        let progress = min(Double(usedWords) / Double(monthlyBudget), 1)
-
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("Remaining")
-                .font(.system(size: 18, weight: .semibold, design: .rounded))
-                .foregroundStyle(DashboardPalette.textPrimary)
-            Text("\(remaining) words left")
-                .font(.system(size: 16, weight: .medium, design: .rounded))
-                .foregroundStyle(DashboardPalette.textMuted)
-
-            GeometryReader { proxy in
-                Capsule()
-                    .fill(Color.white.opacity(0.08))
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(DashboardPalette.accent)
-                            .frame(width: proxy.size.width * progress)
-                    }
-            }
-            .frame(height: 12)
-        }
-        .padding(18)
-        .dashboardPanel(fill: Color.white.opacity(0.03), stroke: Color.white.opacity(0.08), cornerRadius: 20)
         .padding(.horizontal, 12)
     }
 
@@ -152,11 +120,6 @@ struct DashboardRootView: View {
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .dashboardPanel(fill: Color.black.opacity(0.20), cornerRadius: 30)
-    }
-
-    private var recentMonthlyRecords: [TranscriptionRecord] {
-        let cutoff = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? .distantPast
-        return appModel.transcriptionHistoryStore.records.filter { $0.createdAt >= cutoff }
     }
 }
 

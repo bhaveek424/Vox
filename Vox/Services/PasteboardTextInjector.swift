@@ -4,9 +4,14 @@ import Foundation
 @MainActor
 final class PasteboardTextInjector: TextInjector {
     private let shouldRestoreClipboard: Bool
+    private let restoreDelayNanoseconds: UInt64
 
-    init(shouldRestoreClipboard: Bool = true) {
+    init(
+        shouldRestoreClipboard: Bool = true,
+        restoreDelayNanoseconds: UInt64 = 700_000_000
+    ) {
         self.shouldRestoreClipboard = shouldRestoreClipboard
+        self.restoreDelayNanoseconds = restoreDelayNanoseconds
     }
 
     func paste(text: String) async throws {
@@ -22,7 +27,9 @@ final class PasteboardTextInjector: TextInjector {
 
         try simulateCommandV()
 
-        try await Task.sleep(nanoseconds: 150_000_000)
+        // Some target apps read from the pasteboard asynchronously after Cmd+V.
+        // Restoring too early can truncate the pasted text.
+        try await Task.sleep(nanoseconds: restoreDelayNanoseconds)
 
         if shouldRestoreClipboard {
             snapshot.restore(to: pasteboard)

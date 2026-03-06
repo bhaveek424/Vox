@@ -1,5 +1,6 @@
-import Foundation
+import AppKit
 import Combine
+import Foundation
 
 @MainActor
 final class VoxAppModel: ObservableObject {
@@ -10,6 +11,8 @@ final class VoxAppModel: ObservableObject {
     let transcriptionHistoryStore: TranscriptionHistoryStore
 
     private let asrEngine: ParakeetAsrEngine
+    private let retryPostProcessor = CompositePostProcessor()
+    private var recordingOverlayController: RecordingOverlayController?
     private var subscriptions = Set<AnyCancellable>()
 
     init(
@@ -108,6 +111,7 @@ final class VoxAppModel: ObservableObject {
         let isTestMode = env["XCTestConfigurationFilePath"] != nil
             || env["VOX_UI_TEST_MODE"] != nil
         if !isTestMode {
+            recordingOverlayController = RecordingOverlayController(coordinator: self.coordinator)
             activate()
         }
     }
@@ -141,5 +145,129 @@ final class VoxAppModel: ObservableObject {
 
     var transcriptionMetrics: TranscriptionMetrics {
         transcriptionHistoryStore.metrics
+    }
+
+    func playRecording(for record: TranscriptionRecord) {
+        guard let recordingURL = record.recordingURL else { return }
+        NSWorkspace.shared.open(recordingURL)
+    }
+
+    func showRecordingInFinder(for record: TranscriptionRecord) {
+        guard let recordingURL = record.recordingURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([recordingURL])
+    }
+
+    func deleteRecording(for record: TranscriptionRecord) {
+        transcriptionHistoryStore.deleteRecording(for: record.id)
+    }
+
+    func retryTranscription(for record: TranscriptionRecord) {
+        guard let recordingURL = record.recordingURL else { return }
+
+        Task {
+            let startedAt = Date()
+
+            do {
+                let rawTranscript = try await asrEngine.transcribe(audioURL: recordingURL)
+                let cleanedRaw = rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+
+                guard !cleanedRaw.isEmpty else {
+                    transcriptionHistoryStore.append(
+                        TranscriptionRecord(
+                            id: UUID(),
+                            createdAt: Date(),
+                            recordingFilePath: recordingURL.path,
+                            rawTranscript: "",
+                            processedText: "",
+                            selectedBackend: record.selectedBackend,
+                            effectiveBackend: nil,
+                            warning: "Speech recognition returned an empty transcript.",
+                            error: nil,
+                            recordingDuration: record.recordingDuration,
+                            transcriptionDuration: Date().timeIntervalSince(startedAt),
+                            processingDuration: nil,
+                            pasteDuration: nil,
+                            totalDuration: Date().timeIntervalSince(startedAt),
+                            status: .dropped
+                        )
+                    )
+                    return
+                }
+
+                let processingStartedAt = Date()
+                let result = await retryPostProcessor.process(
+                    raw: cleanedRaw,
+                    backend: record.selectedBackend,
+                    context: PostProcessingContext(
+                        locale: Locale.current,
+                        conservativeMode: true
+                    )
+                )
+
+                let cleanedProcessed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !cleanedProcessed.isEmpty else {
+                    transcriptionHistoryStore.append(
+                        TranscriptionRecord(
+                            id: UUID(),
+                            createdAt: Date(),
+                            recordingFilePath: recordingURL.path,
+                            rawTranscript: cleanedRaw,
+                            processedText: "",
+                            selectedBackend: record.selectedBackend,
+                            effectiveBackend: result.effectiveBackend,
+                            warning: "Post-processing returned empty text.",
+                            error: nil,
+                            recordingDuration: record.recordingDuration,
+                            transcriptionDuration: processingStartedAt.timeIntervalSince(startedAt),
+                            processingDuration: Date().timeIntervalSince(processingStartedAt),
+                            pasteDuration: nil,
+                            totalDuration: Date().timeIntervalSince(startedAt),
+                            status: .dropped
+                        )
+                    )
+                    return
+                }
+
+                transcriptionHistoryStore.append(
+                    TranscriptionRecord(
+                        id: UUID(),
+                        createdAt: Date(),
+                        recordingFilePath: recordingURL.path,
+                        rawTranscript: cleanedRaw,
+                        processedText: cleanedProcessed,
+                        selectedBackend: record.selectedBackend,
+                        effectiveBackend: result.effectiveBackend,
+                        warning: result.warning,
+                        error: nil,
+                        recordingDuration: record.recordingDuration,
+                        transcriptionDuration: processingStartedAt.timeIntervalSince(startedAt),
+                        processingDuration: Date().timeIntervalSince(processingStartedAt),
+                        pasteDuration: nil,
+                        totalDuration: Date().timeIntervalSince(startedAt),
+                        status: .success
+                    )
+                )
+            } catch {
+                transcriptionHistoryStore.append(
+                    TranscriptionRecord(
+                        id: UUID(),
+                        createdAt: Date(),
+                        recordingFilePath: recordingURL.path,
+                        rawTranscript: "",
+                        processedText: "",
+                        selectedBackend: record.selectedBackend,
+                        effectiveBackend: nil,
+                        warning: nil,
+                        error: error.localizedDescription,
+                        recordingDuration: record.recordingDuration,
+                        transcriptionDuration: nil,
+                        processingDuration: nil,
+                        pasteDuration: nil,
+                        totalDuration: Date().timeIntervalSince(startedAt),
+                        status: .failed
+                    )
+                )
+            }
+        }
     }
 }

@@ -3,6 +3,9 @@ import SwiftUI
 
 struct TranscriptionDetailView: View {
     let record: TranscriptionRecord?
+    var onPlayRecording: ((TranscriptionRecord) -> Void)? = nil
+    var onShowRecordingInFinder: ((TranscriptionRecord) -> Void)? = nil
+    var onDeleteRecording: ((TranscriptionRecord) -> Void)? = nil
 
     var body: some View {
         Group {
@@ -10,6 +13,9 @@ struct TranscriptionDetailView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         header(for: record)
+                        if record.recordingURL != nil {
+                            recordingSection(for: record)
+                        }
                         backendSection(for: record)
                         timingsSection(for: record)
                         transcriptSection(
@@ -51,8 +57,27 @@ struct TranscriptionDetailView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(DashboardPalette.detailBackground)
         .accessibilityIdentifier("dashboard.transcriptionDetail")
+    }
+
+    private func recordingSection(for record: TranscriptionRecord) -> some View {
+        GroupBox("Recording") {
+            HStack(spacing: 10) {
+                Button("Play recording") {
+                    onPlayRecording?(record)
+                }
+
+                Button("Show in Finder") {
+                    onShowRecordingInFinder?(record)
+                }
+
+                Button("Delete recording", role: .destructive) {
+                    onDeleteRecording?(record)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func header(for record: TranscriptionRecord) -> some View {
@@ -66,12 +91,13 @@ struct TranscriptionDetailView: View {
                     statusPill(for: record.status)
                     Text(record.createdAt.formatted(date: .abbreviated, time: .shortened))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.textMuted)
                 }
             }
 
             Spacer()
         }
+        .foregroundStyle(DashboardPalette.textPrimary)
     }
 
     private func backendSection(for record: TranscriptionRecord) -> some View {
@@ -131,10 +157,11 @@ struct TranscriptionDetailView: View {
     private func detailRow(_ label: String, value: String) -> some View {
         HStack {
             Text(label)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DashboardPalette.textMuted)
             Spacer()
             Text(value)
                 .fontWeight(.medium)
+                .foregroundStyle(DashboardPalette.textPrimary)
         }
     }
 
@@ -151,13 +178,13 @@ struct TranscriptionDetailView: View {
     private func statusColor(for status: TranscriptionStatus) -> Color {
         switch status {
         case .success:
-            return .green
+            return DashboardPalette.success
         case .failed:
-            return .red
+            return DashboardPalette.danger
         case .cancelled:
-            return .orange
+            return DashboardPalette.warning
         case .dropped:
-            return .secondary
+            return DashboardPalette.textMuted
         }
     }
 
@@ -170,5 +197,68 @@ struct TranscriptionDetailView: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+    }
+}
+
+struct TranscriptionDetailOverlay: View {
+    @Binding var selectedRecord: TranscriptionRecord?
+    var onPlayRecording: ((TranscriptionRecord) -> Void)? = nil
+    var onShowRecordingInFinder: ((TranscriptionRecord) -> Void)? = nil
+    var onDeleteRecording: ((TranscriptionRecord) -> Void)? = nil
+
+    var body: some View {
+        if let record = selectedRecord {
+            ZStack {
+                Color.black.opacity(0.58)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        selectedRecord = nil
+                    }
+
+                VStack(spacing: 0) {
+                    HStack {
+                        Spacer()
+
+                        Button {
+                            selectedRecord = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(DashboardPalette.textPrimary)
+                                .frame(width: 32, height: 32)
+                                .background(Color.white.opacity(0.08))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.cancelAction)
+                    }
+                    .padding(18)
+                    .padding(.bottom, -6)
+
+                    TranscriptionDetailView(
+                        record: record,
+                        onPlayRecording: onPlayRecording,
+                        onShowRecordingInFinder: onShowRecordingInFinder,
+                        onDeleteRecording: { record in
+                            onDeleteRecording?(record)
+                            selectedRecord = record.withRecordingFilePath(nil)
+                        }
+                    )
+                        .frame(minWidth: 680, minHeight: 520)
+                }
+                .frame(maxWidth: 1040, maxHeight: 760)
+                .background(DashboardPalette.detailBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(DashboardPalette.panelBorder.opacity(0.9), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.35), radius: 40, y: 18)
+                .padding(40)
+            }
+            .transition(.opacity)
+            .zIndex(1)
+        }
     }
 }

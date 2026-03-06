@@ -49,6 +49,8 @@ protocol HotkeyMonitor: AnyObject {
 }
 
 protocol Recorder: AnyObject {
+    var onLevelUpdate: ((Float) -> Void)? { get set }
+
     func start(microphoneID: String?)
     func stop() async throws -> URL
 }

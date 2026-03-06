@@ -9,6 +9,7 @@ final class TranscriptionHistoryStore: ObservableObject {
 
     private let fileURL: URL
     private let maxRecordCount: Int
+    private let fileManager: FileManager
     private let logger: Logger
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -21,6 +22,7 @@ final class TranscriptionHistoryStore: ObservableObject {
         let logger = Logger(subsystem: "Vox", category: "TranscriptionHistory")
         self.fileURL = fileURL ?? Self.defaultFileURL(fileManager: fileManager)
         self.maxRecordCount = maxRecordCount
+        self.fileManager = fileManager
         self.logger = logger
 
         let encoder = JSONEncoder()
@@ -42,8 +44,17 @@ final class TranscriptionHistoryStore: ObservableObject {
                 .sorted { $0.createdAt > $1.createdAt }
                 .prefix(maxRecordCount)
         )
-        records = boundedRecords
-        metrics = TranscriptionMetricsCalculator.calculate(from: boundedRecords)
+        let reconciliation = Self.reconcileRecordingFiles(
+            in: boundedRecords,
+            fileManager: fileManager,
+            logger: logger
+        )
+        records = reconciliation.records
+        metrics = TranscriptionMetricsCalculator.calculate(from: reconciliation.records)
+
+        if reconciliation.didChange {
+            persistRecords()
+        }
     }
 
     func append(_ record: TranscriptionRecord) {
@@ -51,11 +62,21 @@ final class TranscriptionHistoryStore: ObservableObject {
         if records.count > maxRecordCount {
             records.removeLast(records.count - maxRecordCount)
         }
+        pruneExpiredRecordings()
         persistRecords()
     }
 
     func clear() {
+        records.forEach(deleteRecordingFileIfPresent)
         records = []
+        persistRecords()
+    }
+
+    func deleteRecording(for id: UUID) {
+        guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+
+        deleteRecordingFileIfPresent(records[index])
+        records[index] = records[index].withRecordingFilePath(nil)
         persistRecords()
     }
 
@@ -71,6 +92,30 @@ final class TranscriptionHistoryStore: ObservableObject {
             try data.write(to: fileURL, options: .atomic)
         } catch {
             logger.error("Failed to persist transcription history: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func pruneExpiredRecordings() {
+        let reconciliation = Self.reconcileRecordingFiles(
+            in: records,
+            fileManager: fileManager,
+            logger: logger
+        )
+
+        if reconciliation.didChange {
+            records = reconciliation.records
+        }
+    }
+
+    private func deleteRecordingFileIfPresent(_ record: TranscriptionRecord) {
+        guard let recordingURL = record.recordingURL else { return }
+
+        do {
+            if fileManager.fileExists(atPath: recordingURL.path) {
+                try fileManager.removeItem(at: recordingURL)
+            }
+        } catch {
+            logger.error("Failed to delete recording file \(recordingURL.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -97,5 +142,32 @@ final class TranscriptionHistoryStore: ObservableObject {
         return appSupportURL
             .appendingPathComponent("Vox", isDirectory: true)
             .appendingPathComponent("transcription-history.json", isDirectory: false)
+    }
+
+    private static func reconcileRecordingFiles(
+        in records: [TranscriptionRecord],
+        fileManager: FileManager,
+        logger: Logger
+    ) -> (records: [TranscriptionRecord], didChange: Bool) {
+        let expiredPaths = RecordingArchive.purgeExpiredRecordings(
+            fileManager: fileManager,
+            logger: logger
+        )
+
+        var didChange = false
+        let updatedRecords = records.map { record in
+            guard let recordingURL = record.recordingURL else { return record }
+
+            let standardizedPath = recordingURL.standardizedFileURL.path
+            let fileExists = fileManager.fileExists(atPath: standardizedPath)
+            guard expiredPaths.contains(standardizedPath) || !fileExists else {
+                return record
+            }
+
+            didChange = true
+            return record.withRecordingFilePath(nil)
+        }
+
+        return (updatedRecords, didChange)
     }
 }

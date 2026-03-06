@@ -37,16 +37,29 @@ struct MetricsCardsView: View {
         .background(
             LinearGradient(
                 colors: [
-                    DashboardPalette.accentSoft.opacity(0.88),
-                    DashboardPalette.accent.opacity(0.58)
+                    DashboardPalette.panelStrong,
+                    Color(red: 0.17, green: 0.17, blue: 0.19)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         )
+        .overlay(alignment: .bottomLeading) {
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: [DashboardPalette.accent, DashboardPalette.accentSoft],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(width: 240, height: 8)
+                .padding(.leading, 30)
+                .padding(.bottom, 16)
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                .stroke(DashboardPalette.panelBorder.opacity(0.9), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
@@ -61,17 +74,17 @@ private struct DashboardMetricColumn: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.system(size: 18, weight: .medium, design: .monospaced))
-                .foregroundStyle(Color.black.opacity(0.78))
+                .foregroundStyle(DashboardPalette.textMuted)
 
             Text(value)
                 .font(.system(size: 64, weight: .medium, design: .rounded))
-                .foregroundStyle(Color.black.opacity(0.64))
+                .foregroundStyle(DashboardPalette.textPrimary)
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)
 
             Text(subtitle)
                 .font(.system(size: 14, weight: .medium, design: .rounded))
-                .foregroundStyle(Color.black.opacity(0.58))
+                .foregroundStyle(DashboardPalette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

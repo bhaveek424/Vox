@@ -25,26 +25,30 @@ struct DashboardOverviewView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                MetricsCardsView(summary: summary)
-                activityBanner
+        ZStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    header
+                    MetricsCardsView(summary: summary)
+                    activityBanner
 
-                HStack(alignment: .top, spacing: 24) {
-                    topSourcesPanel
-                    monthlyActivityPanel
+                    HStack(alignment: .top, spacing: 24) {
+                        topSourcesPanel
+                        monthlyActivityPanel
+                    }
+
+                    recentTranscriptsSection
                 }
-
-                recentTranscriptsSection
+                .padding(.vertical, 8)
+                .padding(.trailing, 8)
             }
-            .padding(.vertical, 8)
-            .padding(.trailing, 8)
-        }
-        .sheet(item: $selectedRecord) { record in
-            TranscriptionDetailView(record: record)
-                .frame(minWidth: 680, minHeight: 520)
-                .preferredColorScheme(.dark)
+
+            TranscriptionDetailOverlay(
+                selectedRecord: $selectedRecord,
+                onPlayRecording: appModel.playRecording,
+                onShowRecordingInFinder: appModel.showRecordingInFinder,
+                onDeleteRecording: appModel.deleteRecording
+            )
         }
     }
 
@@ -204,7 +208,14 @@ struct DashboardOverviewView: View {
                                 .foregroundStyle(DashboardPalette.textMuted)
                                 .frame(width: 112, alignment: .leading)
 
-                            TranscriptionHistoryCardView(record: record, compact: true) {
+                            TranscriptionHistoryCardView(
+                                record: record,
+                                compact: true,
+                                onRetry: appModel.retryTranscription,
+                                onPlayRecording: appModel.playRecording,
+                                onShowRecordingInFinder: appModel.showRecordingInFinder,
+                                onDeleteRecording: appModel.deleteRecording
+                            ) {
                                 selectedRecord = record
                             }
                         }

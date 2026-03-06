@@ -23,6 +23,7 @@ enum TranscriptionStatus: String, Codable, CaseIterable, Sendable {
 struct DictationSessionOutcome: Identifiable, Equatable, Sendable {
     let id: UUID
     let createdAt: Date
+    let recordingFilePath: String?
     let rawTranscript: String
     let processedText: String
     let selectedBackend: PostProcessingBackend
@@ -40,6 +41,7 @@ struct DictationSessionOutcome: Identifiable, Equatable, Sendable {
 struct TranscriptionRecord: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let createdAt: Date
+    let recordingFilePath: String?
     let rawTranscript: String
     let processedText: String
     let selectedBackend: PostProcessingBackend
@@ -56,6 +58,7 @@ struct TranscriptionRecord: Identifiable, Codable, Equatable, Sendable {
     init(outcome: DictationSessionOutcome) {
         id = outcome.id
         createdAt = outcome.createdAt
+        recordingFilePath = outcome.recordingFilePath
         rawTranscript = outcome.rawTranscript
         processedText = outcome.processedText
         selectedBackend = outcome.selectedBackend
@@ -68,6 +71,40 @@ struct TranscriptionRecord: Identifiable, Codable, Equatable, Sendable {
         pasteDuration = outcome.pasteDuration
         totalDuration = outcome.totalDuration
         status = outcome.status
+    }
+
+    init(
+        id: UUID,
+        createdAt: Date,
+        recordingFilePath: String?,
+        rawTranscript: String,
+        processedText: String,
+        selectedBackend: PostProcessingBackend,
+        effectiveBackend: PostProcessingBackend?,
+        warning: String?,
+        error: String?,
+        recordingDuration: TimeInterval?,
+        transcriptionDuration: TimeInterval?,
+        processingDuration: TimeInterval?,
+        pasteDuration: TimeInterval?,
+        totalDuration: TimeInterval?,
+        status: TranscriptionStatus
+    ) {
+        self.id = id
+        self.createdAt = createdAt
+        self.recordingFilePath = recordingFilePath
+        self.rawTranscript = rawTranscript
+        self.processedText = processedText
+        self.selectedBackend = selectedBackend
+        self.effectiveBackend = effectiveBackend
+        self.warning = warning
+        self.error = error
+        self.recordingDuration = recordingDuration
+        self.transcriptionDuration = transcriptionDuration
+        self.processingDuration = processingDuration
+        self.pasteDuration = pasteDuration
+        self.totalDuration = totalDuration
+        self.status = status
     }
 
     var didFallback: Bool {
@@ -95,5 +132,30 @@ struct TranscriptionRecord: Identifiable, Codable, Equatable, Sendable {
 
     var backendUsedForMetrics: PostProcessingBackend {
         effectiveBackend ?? selectedBackend
+    }
+
+    var recordingURL: URL? {
+        guard let recordingFilePath, !recordingFilePath.isEmpty else { return nil }
+        return URL(fileURLWithPath: recordingFilePath).standardizedFileURL
+    }
+
+    func withRecordingFilePath(_ recordingFilePath: String?) -> TranscriptionRecord {
+        TranscriptionRecord(
+            id: id,
+            createdAt: createdAt,
+            recordingFilePath: recordingFilePath,
+            rawTranscript: rawTranscript,
+            processedText: processedText,
+            selectedBackend: selectedBackend,
+            effectiveBackend: effectiveBackend,
+            warning: warning,
+            error: error,
+            recordingDuration: recordingDuration,
+            transcriptionDuration: transcriptionDuration,
+            processingDuration: processingDuration,
+            pasteDuration: pasteDuration,
+            totalDuration: totalDuration,
+            status: status
+        )
     }
 }

@@ -11,6 +11,7 @@ final class DictationCoordinator: ObservableObject {
     @Published private(set) var lastTimings: DictationStageTimings?
     @Published private(set) var lastPostProcessingResult: PostProcessingResult?
     @Published private(set) var lastCompletedSession: DictationSessionOutcome?
+    @Published private(set) var overlayLevelSamples = Array(repeating: 0.08, count: 14)
 
     private let logger = Logger(subsystem: "Vox", category: "Coordinator")
 
@@ -52,6 +53,13 @@ final class DictationCoordinator: ObservableObject {
         self.textInjector = textInjector
         self.soundEffectsPlayer = soundEffectsPlayer
         self.minimumHoldDurationForProcessing = minimumHoldDurationForProcessing
+
+        recorder.onLevelUpdate = { [weak self] level in
+            guard let self else { return }
+            Task { @MainActor in
+                self.pushOverlayLevel(level)
+            }
+        }
 
         hotkeyMonitor.onHotkeyDown = { [weak self] in
             guard let self else { return }
@@ -117,6 +125,7 @@ final class DictationCoordinator: ObservableObject {
         currentPostProcessingResult = nil
         lastError = nil
         lastPostProcessingResult = nil
+        resetOverlayLevels()
 
         transition(to: .recording)
         soundEffectsPlayer.play(.start)
@@ -137,8 +146,11 @@ final class DictationCoordinator: ObservableObject {
 
     private func finishRecordingAndRunPipeline() async {
         transcriptionStartedAt = Date()
+        var recordingURL: URL?
+
         do {
             let audioURL = try await recorder.stop()
+            recordingURL = audioURL
             soundEffectsPlayer.play(.stop)
 
             let recordingDuration = Date().timeIntervalSince(recordingStartedAt ?? self.transcriptionStartedAt ?? Date())
@@ -156,7 +168,6 @@ final class DictationCoordinator: ObservableObject {
 
             transition(to: .transcribing)
             let rawTranscript = try await asrEngine.transcribe(audioURL: audioURL)
-            try? FileManager.default.removeItem(at: audioURL)
 
             if Task.isCancelled { return }
 
@@ -165,7 +176,8 @@ final class DictationCoordinator: ObservableObject {
                 currentRawTranscript = ""
                 publishCompletedSession(
                     status: .dropped,
-                    warning: "Speech recognition returned an empty transcript."
+                    warning: "Speech recognition returned an empty transcript.",
+                    recordingURL: recordingURL
                 )
                 transition(to: .idle)
                 return
@@ -193,7 +205,8 @@ final class DictationCoordinator: ObservableObject {
             guard !cleanedProcessed.isEmpty else {
                 publishCompletedSession(
                     status: .dropped,
-                    warning: "Post-processing returned empty text."
+                    warning: "Post-processing returned empty text.",
+                    recordingURL: recordingURL
                 )
                 transition(to: .idle)
                 return
@@ -225,10 +238,10 @@ final class DictationCoordinator: ObservableObject {
                 logger.warning("Post-processing warning: \(warning, privacy: .public)")
             }
 
-            publishCompletedSession(status: .success)
+            publishCompletedSession(status: .success, recordingURL: recordingURL)
             transition(to: .idle)
         } catch {
-            fail(with: error.localizedDescription)
+            fail(with: error.localizedDescription, recordingURL: recordingURL)
         }
     }
 
@@ -249,10 +262,10 @@ final class DictationCoordinator: ObservableObject {
         transition(to: .idle)
     }
 
-    private func fail(with message: String) {
+    private func fail(with message: String, recordingURL: URL? = nil) {
         lastError = message
         soundEffectsPlayer.play(.error)
-        publishCompletedSession(status: .failed, error: message)
+        publishCompletedSession(status: .failed, error: message, recordingURL: recordingURL)
         transition(to: .failed)
         transition(to: .idle)
     }
@@ -260,13 +273,15 @@ final class DictationCoordinator: ObservableObject {
     private func publishCompletedSession(
         status: TranscriptionStatus,
         warning explicitWarning: String? = nil,
-        error explicitError: String? = nil
+        error explicitError: String? = nil,
+        recordingURL: URL? = nil
     ) {
         let result = currentPostProcessingResult ?? lastPostProcessingResult
         let timings = snapshotTimings()
         let outcome = DictationSessionOutcome(
             id: UUID(),
             createdAt: sessionStartedAt ?? Date(),
+            recordingFilePath: recordingURL?.standardizedFileURL.path,
             rawTranscript: currentRawTranscript,
             processedText: currentProcessedText,
             selectedBackend: selectedBackend,
@@ -326,10 +341,25 @@ final class DictationCoordinator: ObservableObject {
         currentRawTranscript = ""
         currentProcessedText = ""
         currentPostProcessingResult = nil
+        resetOverlayLevels()
     }
 
     private func transition(to newState: DictationState) {
         state = newState
+    }
+
+    private func pushOverlayLevel(_ level: Float) {
+        guard state == .recording else { return }
+
+        let normalized = max(0.08, min(Double(level), 1))
+        var nextSamples = overlayLevelSamples
+        nextSamples.removeFirst()
+        nextSamples.append(normalized)
+        overlayLevelSamples = nextSamples
+    }
+
+    private func resetOverlayLevels() {
+        overlayLevelSamples = Array(repeating: 0.08, count: overlayLevelSamples.count)
     }
 }
 
