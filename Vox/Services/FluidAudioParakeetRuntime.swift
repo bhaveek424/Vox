@@ -43,7 +43,7 @@ enum ParakeetRuntimeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notInitialized:
-            return "Parakeet runtime not initialized. Model may still be downloading."
+            return "Fast model not initialized. The model may still be downloading."
         }
     }
 }

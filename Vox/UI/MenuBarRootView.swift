@@ -175,7 +175,7 @@ struct MenuBarRootView: View {
             case .notDownloaded:
                 Image(systemName: "arrow.down.circle")
                     .foregroundStyle(.secondary)
-                Text("Parakeet model not loaded")
+                Text("Fast model not loaded")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -190,7 +190,7 @@ struct MenuBarRootView: View {
             case .ready:
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                Text("Parakeet ready")
+                Text("Fast model ready")
                     .font(.caption)
                     .foregroundStyle(.green)
 

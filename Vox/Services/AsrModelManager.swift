@@ -31,13 +31,13 @@ enum AsrModelState: Equatable {
     var statusText: String {
         switch self {
         case .notDownloaded:
-            return "Model not downloaded"
+            return "Fast model not downloaded"
         case let .downloading(progress):
-            return "Downloading model… \(Int(progress * 100))%"
+            return "Downloading fast model… \(Int(progress * 100))%"
         case .ready:
-            return "Parakeet ready"
+            return "Fast model ready"
         case let .failed(message):
-            return "Model error: \(message)"
+            return "Fast model error: \(message)"
         }
     }
 }

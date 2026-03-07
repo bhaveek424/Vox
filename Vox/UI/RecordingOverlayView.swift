@@ -12,7 +12,7 @@ final class RecordingOverlayController {
         let rootView = RecordingOverlayContainerView(coordinator: coordinator)
         hostingController = NSHostingController(rootView: rootView)
         panel = RecordingOverlayPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 170, height: 44),
+            contentRect: NSRect(x: 0, y: 0, width: 104, height: 34),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -103,14 +103,14 @@ private struct RecordingOverlayPillView: View {
 
     private var pillSize: CGSize {
         if isRecording {
-            return CGSize(width: 123, height: 20)
+            return CGSize(width: 62, height: 14)
         }
 
         if showsIndicator {
-            return CGSize(width: 104, height: 16)
+            return CGSize(width: 56, height: 12)
         }
 
-        return CGSize(width: 87, height: 15)
+        return CGSize(width: 44, height: 8)
     }
 
     var body: some View {
@@ -129,14 +129,7 @@ private struct RecordingOverlayPillView: View {
 
             Capsule(style: .continuous)
                 .stroke(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(showsIndicator ? 0.16 : 0.08),
-                            DashboardPalette.accent.opacity(isActiveSession ? 0.30 : 0.10)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
+                    Color.white.opacity(showsIndicator ? 0.52 : 0.38),
                     lineWidth: 1
                 )
 
@@ -147,12 +140,12 @@ private struct RecordingOverlayPillView: View {
                     RecordingDotStripView(isAnimated: isActiveSession)
                 }
             }
-            .padding(.horizontal, isRecording ? 12 : 10)
-            .padding(.vertical, isRecording ? 3 : 2)
+            .padding(.horizontal, isRecording ? 8 : 7)
+            .padding(.vertical, isRecording ? 2.4 : 1.8)
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
         }
         .frame(width: pillSize.width, height: pillSize.height)
-        .shadow(color: .black.opacity(0.26), radius: 16, y: 10)
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
         .contentShape(Capsule(style: .continuous))
         .onHover { hovered in
             withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
@@ -175,7 +168,7 @@ private struct RecordingDotStripView: View {
                 ForEach(0..<10, id: \.self) { index in
                     Capsule(style: .continuous)
                         .fill(dotColor(for: index, phase: phase))
-                        .frame(width: 4, height: 2)
+                        .frame(width: 2.2, height: 1.6)
                 }
             }
         }
@@ -204,17 +197,17 @@ private struct RecordingWaveformView: View {
     let samples: [Double]
 
     var body: some View {
-        HStack(alignment: .center, spacing: 3) {
+        HStack(alignment: .center, spacing: 1.7) {
             ForEach(Array(samples.enumerated()), id: \.offset) { index, sample in
                 Capsule(style: .continuous)
                     .fill(index.isMultiple(of: 3) ? DashboardPalette.accentSoft : DashboardPalette.accent)
-                    .frame(width: 3, height: barHeight(for: sample))
+                    .frame(width: 1.8, height: barHeight(for: sample))
             }
         }
     }
 
     private func barHeight(for sample: Double) -> CGFloat {
         let clamped = min(max(sample, 0.08), 1)
-        return CGFloat(3 + (clamped * 7))
+        return CGFloat(2.8 + (clamped * 5.2))
     }
 }

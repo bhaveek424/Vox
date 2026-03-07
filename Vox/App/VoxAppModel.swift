@@ -200,7 +200,7 @@ final class VoxAppModel: ObservableObject {
                     backend: record.selectedBackend,
                     context: PostProcessingContext(
                         locale: Locale.current,
-                        conservativeMode: true
+                        conservativeMode: false
                     )
                 )
 

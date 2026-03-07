@@ -101,7 +101,7 @@ final class DictationCoordinator: ObservableObject {
     func prepareSelectedPostProcessingBackend() {
         let context = PostProcessingContext(
             locale: Locale.current,
-            conservativeMode: true
+            conservativeMode: false
         )
 
         Task {
@@ -191,7 +191,7 @@ final class DictationCoordinator: ObservableObject {
 
             let context = PostProcessingContext(
                 locale: Locale.current,
-                conservativeMode: true
+                conservativeMode: false
             )
             let result = await postProcessor.process(
                 raw: cleanedRaw,

@@ -79,7 +79,7 @@ final class AppleFoundationPostProcessor: PostProcessor {
         }
     }
 
-    private static let instructions = """
+    private static let conservativeInstructions = """
     You clean up dictated transcript text conservatively.
     Preserve meaning, order, and facts exactly.
     Remove only filler disfluencies.
@@ -89,9 +89,21 @@ final class AppleFoundationPostProcessor: PostProcessor {
     Return only the cleaned text.
     """
 
+    private static let finalIntentInstructions = """
+    You rewrite dictated transcript text into the speaker's final intended wording.
+    Preserve meaning, facts, and language.
+    Remove filler words, false starts, abandoned fragments, and immediate self-corrections when they are clearly replaced by later words.
+    When the speaker corrects themselves, keep only the final corrected wording.
+    Keep apologies, negations, and corrections only when they are part of the intended meaning.
+    Fix punctuation and capitalization.
+    Do not add information or new claims.
+    Return only the cleaned text.
+    """
+
     private let logger = Logger(subsystem: "Vox", category: "ApplePostProcessor")
     private let deterministicFallback = DeterministicPostProcessor()
-    private let responseTimeout: Duration
+    private let minimumResponseTimeout: TimeInterval
+    private let maximumResponseTimeout: TimeInterval
 
     /// Whether Apple Intelligence is available on this device.
     var isAvailable: Bool {
@@ -103,8 +115,12 @@ final class AppleFoundationPostProcessor: PostProcessor {
         return false
     }
 
-    init(responseTimeout: Duration = .seconds(4)) {
-        self.responseTimeout = responseTimeout
+    init(
+        responseTimeout: TimeInterval = 4,
+        maximumResponseTimeout: TimeInterval = 8
+    ) {
+        self.minimumResponseTimeout = responseTimeout
+        self.maximumResponseTimeout = max(responseTimeout, maximumResponseTimeout)
     }
 
     func process(
@@ -191,9 +207,16 @@ final class AppleFoundationPostProcessor: PostProcessor {
             \(raw)
             """
 
+            let timeoutBudget = timeoutBudget(for: raw)
+            logger.info(
+                "Apple Intelligence request words=\(self.wordCount(for: raw), privacy: .public) timeout=\(timeoutBudget, privacy: .public)s"
+            )
+
             let cleaned = try await respondWithTimeout(
                 prompt: prompt,
-                transcript: raw
+                transcript: raw,
+                instructions: instructions(for: context),
+                timeoutBudget: timeoutBudget
             )
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -229,10 +252,11 @@ final class AppleFoundationPostProcessor: PostProcessor {
     @available(macOS 26.0, *)
     private func respondWithTimeout(
         prompt: String,
-        transcript: String
+        transcript: String,
+        instructions: String,
+        timeoutBudget: TimeInterval
     ) async throws -> String {
         let options = generationOptions(for: transcript)
-        let instructions = Self.instructions
 
         let stream = AsyncThrowingStream<String, Error> { continuation in
             let responseTask = Task.detached(priority: .userInitiated) { [options, prompt, instructions] in
@@ -246,8 +270,8 @@ final class AppleFoundationPostProcessor: PostProcessor {
                 }
             }
 
-            let timeoutTask = Task.detached(priority: .userInitiated) { [responseTimeout] in
-                try? await Task.sleep(for: responseTimeout)
+            let timeoutTask = Task.detached(priority: .userInitiated) { [timeoutBudget] in
+                try? await Task.sleep(for: .seconds(timeoutBudget))
                 continuation.finish(throwing: ApplePostProcessingError.timedOut)
             }
 
@@ -266,20 +290,34 @@ final class AppleFoundationPostProcessor: PostProcessor {
 
     @available(macOS 26.0, *)
     private func makeSession() -> LanguageModelSession {
-        LanguageModelSession(instructions: Self.instructions)
+        LanguageModelSession(instructions: Self.finalIntentInstructions)
     }
 
     @available(macOS 26.0, *)
-    private func generationOptions(for prompt: String) -> GenerationOptions {
+    private func generationOptions(for transcript: String) -> GenerationOptions {
         GenerationOptions(
             sampling: .greedy,
-            maximumResponseTokens: maxResponseTokens(for: prompt)
+            maximumResponseTokens: maxResponseTokens(for: transcript)
         )
     }
 
-    private func maxResponseTokens(for prompt: String) -> Int {
-        let words = prompt.split { $0.isWhitespace || $0.isNewline }.count
+    private func maxResponseTokens(for transcript: String) -> Int {
+        let words = wordCount(for: transcript)
         return min(64, max(24, words * 3))
+    }
+
+    private func instructions(for context: PostProcessingContext) -> String {
+        context.conservativeMode ? Self.conservativeInstructions : Self.finalIntentInstructions
+    }
+
+    private func timeoutBudget(for transcript: String) -> TimeInterval {
+        let words = wordCount(for: transcript)
+        let extraSeconds = max(0, Double(words - 20)) / 25.0
+        return min(maximumResponseTimeout, minimumResponseTimeout + extraSeconds)
+    }
+
+    private func wordCount(for text: String) -> Int {
+        text.split { $0.isWhitespace || $0.isNewline }.count
     }
 
     private func supportedLocale(for requestedLocale: Locale) -> Locale? {
