@@ -9,9 +9,7 @@ final class FluidAudioParakeetRuntime: ParakeetRuntime {
     private var asrManager: AsrManager?
 
     func initialize(models: AsrModels) async throws {
-        let manager = AsrManager(config: .default)
-        try await manager.initialize(models: models)
-        asrManager = manager
+        asrManager = AsrManager(config: .default, models: models)
         logger.info("Parakeet runtime initialized")
     }
 
@@ -20,20 +18,27 @@ final class FluidAudioParakeetRuntime: ParakeetRuntime {
             throw ParakeetRuntimeError.notInitialized
         }
 
-        let result = try await asrManager.transcribe(audioURL)
+        var decoderState = TdtDecoderState.make(decoderLayers: await asrManager.decoderLayerCount)
+        let result = try await asrManager.transcribe(audioURL, decoderState: &decoderState)
         let text = result.text
         logger.info("Parakeet transcription completed (\(text.count) chars)")
         return text
     }
 
     func cleanup() {
-        asrManager?.cleanup()
+        let manager = asrManager
         asrManager = nil
+        Task {
+            await manager?.cleanup()
+        }
         logger.info("Parakeet runtime cleaned up")
     }
 
     deinit {
-        asrManager?.cleanup()
+        let manager = asrManager
+        Task {
+            await manager?.cleanup()
+        }
     }
 }
 
